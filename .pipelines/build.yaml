@@ -48,7 +48,7 @@ jobs:
 
       - task: GoTool@0
         inputs:
-          version: "1.26.11"
+          version: "1.26.12"
         displayName: "Install Go"
 
       - script: |-
