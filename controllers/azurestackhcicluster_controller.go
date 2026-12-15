@@ -413,24 +413,31 @@ func (r *AzureStackHCIClusterReconciler) reconcileAzureStackHCILoadBalancer(clus
 		}
 	}
 
-	// Wait for the load balancer to be fully provisioned
-	if conditions.IsFalse(azureStackHCILoadBalancer, infrav1.LoadBalancerInfrastructureReadyCondition) {
-		cond := conditions.Get(azureStackHCILoadBalancer, infrav1.LoadBalancerInfrastructureReadyCondition)
+	// Wait for the load balancer to be fully provisioned and to report its address.
+	// A freshly created load balancer has no readiness condition yet, and IsFalse reports false for
+	// an absent condition, so gating on IsFalse alone let the cluster be marked provisioned with no
+	// ControlPlaneEndpoint and no requeue scheduled.
+	if !conditions.IsTrue(azureStackHCILoadBalancer, infrav1.LoadBalancerInfrastructureReadyCondition) ||
+		azureStackHCILoadBalancer.Status.Address == "" {
+		reason := infrav1.LoadBalancerProvisioningReason
+		message := "Waiting for the AzureStackHCILoadBalancer to report an address"
+		if cond := conditions.Get(azureStackHCILoadBalancer, infrav1.LoadBalancerInfrastructureReadyCondition); cond != nil && cond.Reason != "" {
+			reason = cond.Reason
+			message = cond.Message
+		}
 		conditions.Set(clusterScope.AzureStackHCICluster, metav1.Condition{
 			Type:    infrav1.NetworkInfrastructureReadyCondition,
 			Status:  metav1.ConditionFalse,
-			Reason:  cond.Reason,
-			Message: cond.Message,
+			Reason:  reason,
+			Message: message,
 		})
 		return false, nil
 	}
 
-	if azureStackHCILoadBalancer.Status.Address != "" {
-		// Set APIEndpoints so the Cluster API Cluster Controller can pull them
-		clusterScope.AzureStackHCICluster.Spec.ControlPlaneEndpoint = clusterv1.APIEndpoint{
-			Host: azureStackHCILoadBalancer.Status.Address,
-			Port: clusterScope.APIServerPort(),
-		}
+	// Set APIEndpoints so the Cluster API Cluster Controller can pull them
+	clusterScope.AzureStackHCICluster.Spec.ControlPlaneEndpoint = clusterv1.APIEndpoint{
+		Host: azureStackHCILoadBalancer.Status.Address,
+		Port: clusterScope.APIServerPort(),
 	}
 
 	return true, nil
